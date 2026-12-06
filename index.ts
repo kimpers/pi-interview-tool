@@ -387,7 +387,7 @@ interface SavedQuestionsFile extends QuestionsFile {
 const InterviewParams = Type.Object({
 	questions: Type.String({ description: "Inline JSON string with questions, or path to a questions JSON / saved interview HTML file" }),
 	timeout: Type.Optional(
-		Type.Number({ description: "Seconds before auto-timeout", default: 600 })
+		Type.Number({ description: "Maximum seconds to wait from server startup, even if the form is never opened (0 disables the deadline)", default: 600 })
 	),
 	verbose: Type.Optional(Type.Boolean({ description: "Enable debug logging", default: false })),
 	async: Type.Optional(
@@ -1636,6 +1636,7 @@ export default function (pi: ExtensionAPI) {
 									moshi: await probeMoshiGateway(),
 									outcome,
 								});
+								if (resolved) return;
 								launchMessage = hint;
 								if (onUpdate) {
 									onUpdate({
@@ -1652,6 +1653,7 @@ export default function (pi: ExtensionAPI) {
 								? await getGlimpseOpen()
 								: null;
 							let glimpseFailure: string | null = null;
+							if (resolved) return;
 							if (glimpseOpenFn) {
 								try {
 									glimpseWin = openInGlimpse(

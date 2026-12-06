@@ -1410,6 +1410,8 @@ export async function startInterviewServer(
 	let browserConnected = false;
 	let lastHeartbeatAt = Date.now();
 	let watchdog: NodeJS.Timeout | null = null;
+	let deadlineTimer: NodeJS.Timeout | undefined;
+	let deadline = 0;
 	let sessionKeepAlive: NodeJS.Timeout | null = null;
 	let completed = false;
 	let submission: "pending" | "unsaved" | "saved" = "pending";
@@ -1432,9 +1434,26 @@ export async function startInterviewServer(
 	const markCompleted = () => {
 		if (completed) return false;
 		completed = true;
+		clearTimeout(deadlineTimer);
 		stopWatchdog();
 		stopSessionKeepAlive();
 		return true;
+	};
+
+	const expire = (reason: "timeout" | "stale") => {
+		if (!markCompleted()) return;
+		try {
+			const recoveryPath = saveToRecovery(questions, cwd, gitBranch, sessionId);
+			log(verbose, `Interview ${reason}. Saved to: ${recoveryPath}`);
+		} catch (err) {
+			log(verbose, `Could not save expired interview: ${err}`);
+		}
+		try {
+			unregisterSession(sessionId);
+		} catch (err) {
+			log(verbose, `Could not unregister expired interview: ${err}`);
+		}
+		setImmediate(() => callbacks.onCancel(reason));
 	};
 
 	const touchHeartbeat = () => {
@@ -1517,6 +1536,7 @@ export async function startInterviewServer(
 					gitBranch,
 					startedAt: Date.now(),
 					timeout,
+					remainingMs: Math.max(0, deadline - Date.now()),
 					theme: {
 						mode: themeMode,
 						toggleHotkey: themeConfig.toggleHotkey,
@@ -1760,7 +1780,10 @@ export async function startInterviewServer(
 					}
 				}
 
-				markCompleted();
+				if (!markCompleted()) {
+					sendJson(res, 409, { ok: false, error: "Session closed" });
+					return;
+				}
 				submission = options.autoSaveOnSubmit === false ? "saved" : "unsaved";
 				// Interviews started after submission can open their own tabs.
 				continuationSessionIds = new Set(getActiveSessions()
@@ -2156,6 +2179,11 @@ export async function startInterviewServer(
 				lastSeen: now,
 			};
 			registerSession(sessionEntry);
+			if (timeout > 0) {
+				deadline = now + timeout * 1000;
+				// Allow a live form one second to deliver partial responses at expiry.
+				deadlineTimer = setTimeout(() => expire("timeout"), timeout * 1000 + 1000);
+			}
 			const keepAliveEntry = sessionEntry;
 			sessionKeepAlive = setInterval(() => {
 				if (completed) return;
@@ -2165,11 +2193,7 @@ export async function startInterviewServer(
 				watchdog = setInterval(() => {
 					if (completed || !browserConnected) return;
 					if (Date.now() - lastHeartbeatAt <= ABANDONED_GRACE_MS) return;
-					if (!markCompleted()) return;
-					const recoveryPath = saveToRecovery(questions, cwd, gitBranch, sessionId);
-					log(verbose, `Interview stale. Saved to: ${recoveryPath}`);
-					unregisterSession(sessionId);
-					setImmediate(() => callbacks.onCancel("stale"));
+					expire("stale");
 				}, WATCHDOG_INTERVAL_MS);
 			}
 			resolve({
@@ -2180,8 +2204,11 @@ export async function startInterviewServer(
 					try {
 						markCompleted();
 						unregisterSession(sessionId);
+					} catch (err) {
+						log(verbose, `Could not unregister closed interview: ${err}`);
+					} finally {
 						server.close();
-					} catch {}
+					}
 				},
 			});
 		};

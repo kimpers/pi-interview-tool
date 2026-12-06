@@ -66,7 +66,7 @@
   const session = {
     storageKey: null,
     expired: false,
-    countdownEndTime: 0,
+    countdownEndTime: Date.now() + (data.remainingMs ?? timeout * 1000),
     tickLoopRunning: false,
     ended: false,
     cancelSent: false,
@@ -139,8 +139,6 @@
 
     const expandThreshold = 120;
     const urgentThreshold = 30;
-    session.countdownEndTime = Date.now() + (timeout * 1000);
-
     countdownBadge.classList.remove("hidden");
     countdownBadge.classList.add("minimal");
 
@@ -184,18 +182,17 @@
         return;
       }
       timers.expiration = null;
-      if (!session.expired) showSessionExpired();
+      if (!session.ended) {
+        saveProgress();
+        showSessionExpired();
+        stayBtn.disabled = true;
+        closeTabBtn.focus();
+        cancelInterview("timeout").finally(() => closeWindow());
+      }
     };
 
     if (timers.expiration) clearTimeout(timers.expiration);
     timers.expiration = setTimeout(check, Math.max(0, session.countdownEndTime - Date.now()));
-  }
-
-  function refreshCountdown() {
-    if (session.expired || timeout <= 0) return;
-    session.countdownEndTime = Date.now() + (timeout * 1000);
-    countdownBadge?.classList.add("minimal");
-    countdownBadge?.classList.remove("urgent");
   }
 
   function showSessionExpired() {
@@ -1024,7 +1021,6 @@
       active.error = "";
       const optionText = typeof result.optionText === "string" ? result.optionText : getOptionTextByKey(question.id, optionKey);
       saveActiveInsight(question, optionKey, optionText);
-      refreshCountdown();
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
         active.error = err instanceof Error ? err.message : "Option insight failed";
@@ -1876,7 +1872,6 @@
       const end = active.selectionEnd ?? start;
       active.setRangeText(text, start, end, "end");
       active.dispatchEvent(new Event("input", { bubbles: true }));
-      refreshCountdown();
       debounceSave();
       return;
     }
@@ -1900,7 +1895,6 @@
 
     event.preventDefault();
     event.stopPropagation();
-    refreshCountdown();
     // Clipboard screenshots commonly share a name such as image.png, and the server
     // stores uploads by filename, so give each paste a unique name.
     const extension = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[file.type];
@@ -3055,7 +3049,6 @@
             );
           }
         }
-        refreshCountdown();
       } catch (err) {
         if (!(err instanceof Error && err.name === "AbortError")) {
           showStatus(err instanceof Error ? err.message : "Generation failed", null, true);
@@ -4195,11 +4188,6 @@
     if (timeout > 0) {
       startCountdownDisplay();
       scheduleExpirationCheck();
-
-      ["click", "keydown", "input", "change"].forEach(event => {
-        formEl.addEventListener(event, refreshCountdown, { passive: true });
-      });
-      document.addEventListener("mousemove", refreshCountdown, { passive: true });
     }
 
     initQuestionNavigation();
