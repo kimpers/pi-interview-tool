@@ -14,7 +14,7 @@ const { default: interviewExtension } = await import("./index.ts");
 
 type Execute = (...args: unknown[]) => Promise<{ content: { text: string }[]; details: { status: string; url: string } }>;
 
-function startAsyncInterview() {
+function startInterview(options: { async: boolean; timeout?: number } = { async: true }) {
 	let execute: Execute | undefined;
 	let shutdown: (() => void) | undefined;
 	const messages: unknown[][] = [];
@@ -35,12 +35,19 @@ function startAsyncInterview() {
 		ui: { notify: () => {} },
 	};
 	const questions = JSON.stringify({ questions: [{ id: "q1", type: "text", question: "Name?" }] });
-	const result = execute!("call-1", { questions, async: true }, undefined, undefined, ctx);
+	const result = execute!("call-1", { questions, ...options }, undefined, undefined, ctx);
 	return { result, messages, nextMessage, shutdown: () => shutdown!() };
 }
 
+it("returns timeout to a blocking caller without a browser or user input", async ({ onTestFinished }) => {
+	const { result, messages, shutdown } = startInterview({ async: false, timeout: 0.1 });
+	onTestFinished(shutdown);
+	expect((await result).details.status).toBe("timeout");
+	expect(messages).toHaveLength(0);
+});
+
 it("returns before the user answers and delivers the answer as one turn-triggering message", async ({ onTestFinished }) => {
-	const { result, messages, nextMessage, shutdown } = startAsyncInterview();
+	const { result, messages, nextMessage, shutdown } = startInterview();
 	onTestFinished(shutdown);
 	const started = await result;
 	expect(started.details.status).toBe("started");
@@ -63,7 +70,7 @@ it("returns before the user answers and delivers the answer as one turn-triggeri
 });
 
 it("closes outstanding async interviews on session shutdown without sending a message", async () => {
-	const { result, messages, shutdown } = startAsyncInterview();
+	const { result, messages, shutdown } = startInterview();
 	const started = await result;
 
 	shutdown();
