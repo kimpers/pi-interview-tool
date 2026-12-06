@@ -30,7 +30,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run && node --test test/deadline.mjs",
     "typecheck": "tsc -p tsconfig.json"
   },
   "peerDependencies": {

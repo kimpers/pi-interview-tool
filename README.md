@@ -30,7 +30,7 @@ Restart pi to load the extension.
 - **Per-Question Attachments**: Attach images via button, drag & drop, or screenshot paste on a focused upload control
 - **Keyboard Navigation**: Full keyboard support with `⌘+←`/`⌘+→` (`Ctrl` off macOS), arrow keys, Tab, Enter
 - **Auto-save**: Responses saved to localStorage, restored on reload
-- **Session Timeout**: Configurable timeout with countdown badge, refreshes on activity
+- **Session Timeout**: Server-enforced deadline with a countdown badge, even for unopened or queued forms
 - **Multi-Agent Support**: Queue detection prevents focus stealing when multiple agents run interviews
 - **Queue Toast Switcher**: Active interviews show a top-right toast with a dropdown to open queued sessions
 - **Session Recovery**: Abandoned/timed-out interviews save questions for later retry
@@ -53,20 +53,20 @@ Restart pi to load the extension.
 │ invokes ├─────►│                                          ├─────►│receives │
 │interview│      │  answer → answer → attach img → answer   │      │responses│
 └─────────┘      │     ↑                                    │      └─────────┘
-                 │     └── auto-save, timeout resets ───────┤
+                 │     └── auto-save, fixed deadline ───────┤
                  └──────────────────────────────────────────┘
 ```
 
 **Lifecycle:**
 1. Agent calls `interview()` → local server starts → Glimpse window opens (macOS) or browser tab (elsewhere)
-2. User answers at their own pace; each change auto-saves and resets the timeout
+2. User answers before the deadline; changes are auto-saved locally
 3. Session ends via:
    - **Submit** (`⌘+Enter`) → responses returned to agent
-   - **Timeout** → warning overlay, option to stay or close
+   - **Timeout** → the tool returns without waiting for the browser
    - **Escape × 2** → quick cancel
 4. Window closes automatically; agent receives responses (or `null` if cancelled)
 
-**Timeout behavior:** The countdown (visible in corner) resets on any activity - typing, clicking, or mouse movement. When it expires, an overlay appears giving the user a chance to continue. Progress is never lost thanks to localStorage auto-save.
+**Timeout behavior:** `timeout` is a wall-clock deadline from server startup, not an inactivity timer. Opening or reloading the form, mouse movement, and heartbeats do not extend it. At expiry a live form sends its partial answers; the server allows one second for delivery, then reports a timeout even if the browser never connected. Without a browser response the agent receives no partial answers. Use `timeout: 0` to explicitly disable the deadline.
 
 **Remote and Moshi sessions:** When the session looks remote (ssh/mosh env, or an active remote login on the host), the tool skips or supplements the local window and prints the form URL with access hints: a Moshi tip when the moshi-hook gateway is running (tap the preview button in the terminal title bar and pick the interview server), and an exact `ssh -L` command for plain SSH (mosh can't forward ports). The server binds low ports (8377+, scanning forward on collision) and answers tokenless loopback opens with a landing page that hops to the form, so Moshi's browser preview reaches it in one tap. Requests with a non-loopback `Host` header are rejected.
 
